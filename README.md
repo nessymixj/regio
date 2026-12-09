@@ -1,10 +1,13 @@
-# Régio — mise en ligne
+# Mettre Régio à jour en ligne
 
-1. Créez un projet sur supabase.com (choisissez une région européenne).
-2. SQL Editor : collez `schema.sql` puis Run.
-3. Authentication > URL Configuration : mettez l'adresse de votre site dans « Site URL » et dans « Redirect URLs ».
-4. Settings > API : copiez l'URL et la clé `anon` (publique) dans `config.js`.
-5. Déposez ce dossier sur un hébergeur statique (Cloudflare Pages, Netlify…). Le site doit être en **https**.
+Vous avez déjà un projet Supabase et un dépôt GitHub : on remplace simplement les fichiers.
 
-Limites à vérifier chez Supabase : taille maximale par fichier (50 Mo sur l'offre gratuite d'après mes souvenirs, réglable dans Storage > Settings sur les offres payantes) et stockage total.
-Les e-mails de connexion du plan gratuit sont limités en nombre : configurez votre propre SMTP avant un vrai lancement.
+1. **Supabase** : SQL Editor > New query > collez tout `schema.sql` > Run. (Un message de réussite, sans erreur.)
+2. **GitHub** : ouvrez votre dépôt `regio`.
+   - Supprimez `editor.html` : cliquez dessus, puis l'icône poubelle, puis Commit.
+   - Retour à l'accueil du dépôt : Add file > Upload files. Glissez `index.html`, `app.html`, `config.js`, `schema.sql`, `README.md` (ils remplacent les anciens), puis Commit changes.
+3. Attendez 1 à 2 minutes. Votre adresse `https://VOTRE-PSEUDO.github.io/regio/` affiche la nouvelle page d'accueil ; le bouton « Ouvrir Régio » lance le logiciel.
+
+Plus besoin de configurer d'adresse de connexion dans Supabase : il n'y a plus de comptes.
+
+Test à faire en premier : dans Régio, ajoutez une image, cliquez sur l'icône d'enregistrement, « Enregistrer en ligne », notez le code. Rechargez la page, icône d'ouverture, « Ouvrir avec un code ».
