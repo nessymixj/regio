@@ -424,7 +424,7 @@ setInterval(()=>{
 
 // ---------- Stockage en ligne par code ----------
 const CODE_RE=/^[A-HJKMNP-Z2-9]{4}-[A-HJKMNP-Z2-9]{4}$/;
-const sb=(window.supabase&&window.REGIO&&!/COLLEZ|VOTRE/.test(REGIO.url))?supabase.createClient(REGIO.url,REGIO.key,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}}):null;
+const sb=(window.supabase&&window.REGIO&&!/COLLEZ|VOTRE/.test(REGIO.url))?supabase.createClient(REGIO.url,REGIO.key,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:false}}):null;
 function newCode(){
   const A='ABCDEFGHJKMNPQRSTUVWXYZ23456789';let c='';
   while(c.length<8){for(const x of crypto.getRandomValues(new Uint8Array(16)))if(x<248&&c.length<8)c+=A[x%31]}
@@ -447,19 +447,26 @@ $('codeChip').onclick=()=>{navigator.clipboard&&navigator.clipboard.writeText(cl
 $('home').onclick=()=>{location.href='index.html'};
 const noCloud=()=>modal('Stockage en ligne indisponible',[para('Le stockage en ligne n’est pas configuré sur cette version (fichier config.js). Utilisez le fichier .regio en attendant.')],[['Fermer',closeModal,1]]);
 
+async function whoAmI(){
+  const s=(await sb.auth.getSession()).data.session;if(s)return s.user.id;
+  const r=await sb.auth.signInAnonymously();
+  if(r.error)throw new Error('Connexion anonyme refusée : activez « Allow anonymous sign-ins » dans Supabase (Authentication). Détail : '+r.error.message);
+  return r.data.user.id;
+}
 async function saveOnline(){
   if(!sb)return noCloud();
   if(!cloudCode){cloudCode=newCode();items.forEach(i=>delete i.path)}
   const code=cloudCode,prog=para('Préparation…');
   modal('Enregistrement en ligne',[prog],[]);
   try{
+    const uid=await whoAmI();
     const todo=items.filter(i=>!i.kind&&!i.path&&i.blob),done=new Map();let n=0;
     for(const it of todo){
       let p=done.get(it.blob);
       if(!p){
-        p=code+'/'+it.id;prog.textContent='Envoi des visuels… '+(n+1)+' / '+todo.length;
+        p=uid+'/'+code+'/'+it.id;prog.textContent='Envoi des visuels… '+(n+1)+' / '+todo.length;
         const r=await sb.storage.from('media').upload(p,it.blob,{contentType:it.blob.type||'application/octet-stream'});
-        if(r.error&&!/exist|duplicate/i.test(r.error.message||''))throw r.error;
+        if(r.error&&!/exist|duplicate/i.test(r.error.message||''))throw new Error('Envoi du fichier « '+it.name+' » : '+r.error.message);
         done.set(it.blob,p);
       }
       it.path=p;n++;
@@ -467,7 +474,7 @@ async function saveOnline(){
     prog.textContent='Enregistrement de la scène…';
     const data={scene:$('scene').value,waitId,items:items.map(({url,th,blob,...o})=>({...o,size:blob?blob.size:o.size||0,type:blob?blob.type:o.type||''}))};
     const r=await sb.rpc('save_scene',{p_code:code,p_data:data});
-    if(r.error)throw r.error;
+    if(r.error)throw new Error('Enregistrement de la scène : '+r.error.message);
     dirty=false;chip();
     const big=document.createElement('div');big.className='code';big.textContent=code;
     modal('Scène enregistrée',[para('Votre code d’accès :'),big,para('Sur n’importe quel ordinateur : « Ouvrir une scène », puis « Ouvrir avec un code ». Toute personne qui a ce code peut ouvrir et modifier la scène, ne le partagez qu’avec votre équipe. Notez-le : il est impossible de le retrouver.')],

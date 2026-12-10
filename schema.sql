@@ -1,5 +1,7 @@
 -- À coller dans Supabase > SQL Editor > Run. Peut être relancé sans risque.
--- Scènes partagées par code (aucun compte)
+-- AVANT : Authentication > Sign In / Providers > activez « Allow anonymous sign-ins » (connexion invisible pour l'utilisateur).
+
+-- Scènes partagées par code
 create table if not exists public.shared_scenes(
   code text primary key,
   data jsonb not null,
@@ -23,10 +25,14 @@ end $$;
 revoke all on function public.get_scene(text), public.save_scene(text, jsonb) from public;
 grant execute on function public.get_scene(text), public.save_scene(text, jsonb) to anon, authenticated;
 
--- Fichiers : dossier public en lecture (adresse impossible à deviner), dépôt autorisé, pas de liste ni de suppression
+-- Fichiers : lecture publique par adresse (impossible à deviner), dépôt réservé à son propre dossier
 insert into storage.buckets (id, name, public) values ('media','media',true)
 on conflict (id) do update set public = true;
 drop policy if exists "media : propriétaire" on storage.objects;
 drop policy if exists "media : dépôt" on storage.objects;
-create policy "media : dépôt" on storage.objects for insert to anon, authenticated
-  with check (bucket_id = 'media');
+drop policy if exists "media : dépôt perso" on storage.objects;
+drop policy if exists "media : lecture perso" on storage.objects;
+create policy "media : dépôt perso" on storage.objects for insert to authenticated
+  with check (bucket_id = 'media' and (storage.foldername(name))[1] = auth.uid()::text);
+create policy "media : lecture perso" on storage.objects for select to authenticated
+  using (bucket_id = 'media' and (storage.foldername(name))[1] = auth.uid()::text);
