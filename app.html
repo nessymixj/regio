@@ -111,6 +111,7 @@ background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js"></script>
 <script src="config.js"></script>
 <div id="pop" hidden></div>
+<input id="mediaFiles" type="file" accept="video/*,image/*" multiple hidden>
 <div id="modal" hidden role="dialog" aria-modal="true"><div class="mbox"><h3 id="mTitle"></h3><div id="mBody" style="display:grid;gap:14px"></div><div class="mrow" id="mBtns"></div></div></div>
 <script>
 const $=id=>document.getElementById(id);
@@ -345,6 +346,8 @@ function add(files,asWait){
 function save(){dirty=true;chip()}
 // Fichier .regio : "RGIO", taille du sommaire, sommaire JSON, puis les médias à la suite
 async function exportScene(){
+  const total=items.reduce((n,i)=>n+(i.blob?i.blob.size:0),0);
+  if(total>1.5e9&&!confirm('Cette scène pèse '+(total/1e9).toFixed(1)+' Go : le fichier risque de ne pas s’enregistrer. Continuer quand même ? (L’option « sans les vidéos » garde l’ordre et les réglages, en quelques ko.)'))return;
   const name=($('scene').value.trim()||'Ma scène').replace(/[\\/:*?"<>|]/g,'-')+'.regio';
   const head=new TextEncoder().encode(JSON.stringify({scene:$('scene').value,waitId,items:items.map(({url,th,blob,...r})=>({...r,size:blob?blob.size:0,type:blob?blob.type:''}))}));
   const file=new Blob(['RGIO',new Uint32Array([head.length]),head,...items.filter(i=>i.blob).map(i=>i.blob)]);
@@ -363,6 +366,7 @@ async function importScene(f){
     if(await f.slice(0,4).text()!=='RGIO')throw 0;
     const len=new Uint32Array(await f.slice(4,8).arrayBuffer())[0];
     const data=JSON.parse(await f.slice(8,8+len).text());
+    if(data.light)return relink(data);
     let pos=8+len;
     const list=data.items.map(({size,type,...it})=>{
       if(it.kind)return it;
@@ -480,7 +484,7 @@ async function saveOnline(){
     modal('Scène enregistrée',[para('Votre code d’accès :'),big,para('Sur n’importe quel ordinateur : « Ouvrir une scène », puis « Ouvrir avec un code ». Toute personne qui a ce code peut ouvrir et modifier la scène, ne le partagez qu’avec votre équipe. Notez-le : il est impossible de le retrouver.')],
       [['Copier le code',()=>{navigator.clipboard&&navigator.clipboard.writeText(code)}],['Fermer',closeModal,1]]);
   }catch(err){
-    modal('L’enregistrement a échoué',[para(String(err.message||err),'err'),para('Vérifiez votre connexion. Si un fichier est très lourd, la limite du stockage gratuit est peut-être dépassée.')],[['Réessayer',saveOnline,1],['Fermer',closeModal]]);
+    modal('L’enregistrement a échoué',[para(String(err.message||err),'err'),para(/size|large|exceed|payload|413/i.test(String(err.message))?'Un de vos fichiers dépasse la taille maximale autorisée. Compressez la vidéo (par exemple avec HandBrake), ou utilisez « Enregistrer l’ordre sans les vidéos » dans le menu d’enregistrement.':'Vérifiez votre connexion. Si vos fichiers sont très lourds, la limite du stockage gratuit est peut-être dépassée : « Enregistrer l’ordre sans les vidéos » reste possible.')],[['Réessayer',saveOnline,1],['Fermer',closeModal]]);
   }
 }
 
@@ -520,6 +524,37 @@ function openByCode(){
   form();
 }
 
+async function writeFile(file,name){
+  if(window.showSaveFilePicker){
+    const h=await showSaveFilePicker({suggestedName:name,types:[{description:'Scène Régio',accept:{'application/octet-stream':['.regio']}}]});
+    const w=await h.createWritable();await w.write(file);await w.close();
+  }else{const l=document.createElement('a');l.href=URL.createObjectURL(file);l.download=name;l.click()}
+}
+async function exportLight(){
+  const name=($('scene').value.trim()||'Ma scène').replace(/[\\/:*?"<>|]/g,'-')+' (sans vidéos).regio';
+  const head=new TextEncoder().encode(JSON.stringify({light:true,scene:$('scene').value,waitId,items:items.map(({url,th,blob,path,...o})=>({...o,fileSize:blob?blob.size:o.fileSize||0}))}));
+  try{await writeFile(new Blob(['RGIO',new Uint32Array([head.length]),head]),name);dirty=false;chip()}
+  catch(e){if(e.name!=='AbortError')alert('Enregistrement impossible : '+e.message)}
+}
+function relink(data){
+  modal('Retrouver vos visuels',[para('Ce fichier ne contient que l’ordre et les réglages. Sélectionnez maintenant vos vidéos et images d’origine, toutes en une seule fois.')],[['Choisir les fichiers',()=>$('mediaFiles').click(),1],['Annuler',closeModal]]);
+  $('mediaFiles').onchange=e=>{
+    const pool=[...e.target.files],missing=[];e.target.value='';
+    const list=[];
+    for(const it of data.items){
+      if(it.kind){list.push(it);continue}
+      const f=pool.find(x=>x.name===it.name&&(!it.fileSize||x.size===it.fileSize))||pool.find(x=>x.name===it.name);
+      if(!f){missing.push(it.name);continue}
+      const o={...it};delete o.path;o.blob=f;o.url=URL.createObjectURL(f);list.push(o);
+    }
+    items.forEach(i=>{if(i.th)release(i.th)});
+    const old=items;items=list;cloudCode=null;waitId=list.some(i=>i.id===data.waitId)?data.waitId:null;
+    curId=null;waiting=black=paused=false;$('scene').value=data.scene||'';render();dirty=false;chip();
+    setTimeout(()=>old.forEach(i=>i.url&&URL.revokeObjectURL(i.url)),1000);
+    if(missing.length)modal('Certains visuels sont introuvables',[para(missing.length+' fichier(s) n’ont pas été trouvés et ont été laissés de côté : '+missing.join(', '),'err')],[['Fermer',closeModal,1]]);
+    else closeModal();
+  };
+}
 function pop(btn,entries){
   const m=$('pop');
   if(!m.hidden&&m.dataset.for===btn.id){m.hidden=true;return}
@@ -529,7 +564,8 @@ function pop(btn,entries){
 document.addEventListener('click',e=>{if(!e.target.closest('#pop,#bSave,#bLoad'))$('pop').hidden=true});
 $('bSave').onclick=()=>pop($('bSave'),[
   ['<svg class="mi" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="M19.35 10.04A7.49 7.49 0 0 0 12 4C9.11 4 6.6 5.64 5.35 8.04A5.994 5.994 0 0 0 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM19 18H6c-2.21 0-4-1.79-4-4 0-2.05 1.53-3.76 3.56-3.97l1.07-.11.5-.95A5.469 5.469 0 0 1 12 6c2.62 0 4.88 1.86 5.39 4.43l.3 1.5 1.53.11A2.98 2.98 0 0 1 22 15c0 1.65-1.35 3-3 3zM8 13h2.55v3h2.9v-3H16l-4-4z"/></svg>',cloudCode?'Mettre à jour la scène en ligne':'Enregistrer en ligne (code d’accès)',saveOnline],
-  ['<svg class="mi" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="M19 9h-4V3H9v6H5l7 7 7-7zm-8 2V5h2v6h1.17L12 13.17 9.83 11H11zm-6 7h14v2H5z"/></svg>','Télécharger un fichier .regio',exportScene]]);
+  ['<svg class="mi" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="M19 9h-4V3H9v6H5l7 7 7-7zm-8 2V5h2v6h1.17L12 13.17 9.83 11H11zm-6 7h14v2H5z"/></svg>','Télécharger un fichier .regio',exportScene],
+  ['<svg class="mi" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="M8 16h8v2H8zm0-4h8v2H8zm6-10H6c-1.1 0-2 .9-2 2v16c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm4 18H6V4h7v5h5v11z"/></svg>','Enregistrer l’ordre sans les vidéos (léger)',exportLight]]);
 $('bLoad').onclick=()=>pop($('bLoad'),[
   ['<svg class="mi" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="M21 10h-8.35A5.99 5.99 0 0 0 7 6c-3.31 0-6 2.69-6 6s2.69 6 6 6a5.99 5.99 0 0 0 5.65-4H13l2 2 2-2 2 2 4-4.04L21 10zM7 15c-1.65 0-3-1.35-3-3s1.35-3 3-3 3 1.35 3 3-1.35 3-3 3z"/></svg>','Ouvrir avec un code',openByCode],
   ['<svg class="mi" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="M9 16h6v-6h4l-7-7-7 7h4v6zm3-10.17L14.17 8H13v6h-2V8H9.83L12 5.83zM5 18h14v2H5z"/></svg>','Importer un fichier .regio',()=>{if(!dirty||confirm('La scène actuelle n’est pas enregistrée. La remplacer ?'))$('sceneFile').click()}]]);
